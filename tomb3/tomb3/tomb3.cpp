@@ -96,6 +96,7 @@ static void T3_InitSettings()
 	tomb3.INV_Scale = 0.5F;
 	tomb3.unwater_music_mute = 0.8F;
 	tomb3.inv_music_mute = 0.8F;
+	tomb3.fps_60 = 0;
 }
 
 void T3_SaveSettings()
@@ -174,6 +175,7 @@ void T3_SaveSettings()
 	REG_WriteFloat((char*)"INV_Scale", tomb3.INV_Scale);
 	REG_WriteFloat((char*)"unwater_music_mute", tomb3.unwater_music_mute);
 	REG_WriteFloat((char*)"inv_music_mute", tomb3.inv_music_mute);
+	REG_WriteBool((char*)"fps_60", tomb3.fps_60);
 
 	CloseRegistry();
 }
@@ -261,6 +263,7 @@ bool T3_LoadSettings()
 	REG_ReadFloat((char*)"INV_Scale", tomb3.INV_Scale, 1.0F);
 	REG_ReadFloat((char*)"unwater_music_mute", tomb3.unwater_music_mute, 0.8F);
 	REG_ReadFloat((char*)"inv_music_mute", tomb3.inv_music_mute, 0.8F);
+	REG_ReadBool((char*)"fps_60", tomb3.fps_60, 0);
 
 	CloseRegistry();
 	return 1;

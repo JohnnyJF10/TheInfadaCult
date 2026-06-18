@@ -2220,5 +2220,6 @@ struct TOMB3_OPTIONS
 	float INV_Scale;
 	float unwater_music_mute;
 	float inv_music_mute;
+	bool fps_60;
 };
 #pragma pack(pop)

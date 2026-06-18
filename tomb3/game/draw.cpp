@@ -19,6 +19,7 @@
 #include "items.h"
 #include "../specific/smain.h"
 #include "../specific/input.h"
+#include "../specific/time.h"
 #include "camera.h"
 #include "../newstuff/LaraDraw.h"
 #include "../tomb3/tomb3.h"
@@ -1191,8 +1192,110 @@ void DrawRooms(short current_room)
 	}
 }
 
+//state used to render an extra, interpolated frame between two 30Hz simulation
+//ticks when tomb3.fps_60 is enabled; the simulation itself always still runs
+//at a fixed 30Hz (ControlPhase is untouched) - only the *render* cadence is
+//doubled, by re-drawing the scene halfway between the previous and current
+//tick's camera/Lara transform.
+static bool fps60_prev_valid;
+static GAME_VECTOR fps60_prev_cam_pos;
+static GAME_VECTOR fps60_prev_cam_target;
+static PHD_3DPOS fps60_prev_lara_pos;
+static short fps60_prev_lara_room;
+
+static long Fps60_Lerp(long a, long b, float alpha)
+{
+	return a + (long)((b - a) * alpha);
+}
+
+static short Fps60_LerpAngle(short a, short b, float alpha)
+{
+	//(short) cast of the subtraction wraps to the shortest signed delta,
+	//so this takes the short way around the circle regardless of direction.
+	short delta = (short)(b - a);
+	return (short)(a + (short)(delta * alpha));
+}
+
+//renders one extra frame halfway between the previous and current tick's
+//camera/Lara transform, presents it, and paces it to ~1/60s. Returns the
+//number of ticks its own wait consumed (0 if it drew nothing).
+static long DrawInterpolatedFrame()
+{
+	GAME_VECTOR realCamPos, realCamTarget;
+	PHD_3DPOS realLaraPos;
+	long dx, dy, dz;
+	bool snap;
+
+	if (!fps60_prev_valid || !lara_item)
+		return 0;
+
+	realCamPos = camera.pos;
+	realCamTarget = camera.target;
+	realLaraPos = lara_item->pos;
+
+	//if Lara changed rooms or moved further than a normal tick's worth of
+	//motion (room transition, teleport, trapdoor, level-start placement,
+	//etc.) interpolating would visibly smear her across the jump, so just
+	//redraw the current (non-interpolated) state instead of lerping.
+	dx = realLaraPos.x_pos - fps60_prev_lara_pos.x_pos;
+	dy = realLaraPos.y_pos - fps60_prev_lara_pos.y_pos;
+	dz = realLaraPos.z_pos - fps60_prev_lara_pos.z_pos;
+	snap = lara_item->room_number != fps60_prev_lara_room || (dx * dx + dy * dy + dz * dz) > (512L * 512L);
+
+	if (!snap)
+	{
+		camera.pos.x = Fps60_Lerp(fps60_prev_cam_pos.x, realCamPos.x, 0.5F);
+		camera.pos.y = Fps60_Lerp(fps60_prev_cam_pos.y, realCamPos.y, 0.5F);
+		camera.pos.z = Fps60_Lerp(fps60_prev_cam_pos.z, realCamPos.z, 0.5F);
+		camera.target.x = Fps60_Lerp(fps60_prev_cam_target.x, realCamTarget.x, 0.5F);
+		camera.target.y = Fps60_Lerp(fps60_prev_cam_target.y, realCamTarget.y, 0.5F);
+		camera.target.z = Fps60_Lerp(fps60_prev_cam_target.z, realCamTarget.z, 0.5F);
+
+		lara_item->pos.x_pos = Fps60_Lerp(fps60_prev_lara_pos.x_pos, realLaraPos.x_pos, 0.5F);
+		lara_item->pos.y_pos = Fps60_Lerp(fps60_prev_lara_pos.y_pos, realLaraPos.y_pos, 0.5F);
+		lara_item->pos.z_pos = Fps60_Lerp(fps60_prev_lara_pos.z_pos, realLaraPos.z_pos, 0.5F);
+		lara_item->pos.x_rot = Fps60_LerpAngle(fps60_prev_lara_pos.x_rot, realLaraPos.x_rot, 0.5F);
+		lara_item->pos.y_rot = Fps60_LerpAngle(fps60_prev_lara_pos.y_rot, realLaraPos.y_rot, 0.5F);
+		lara_item->pos.z_rot = Fps60_LerpAngle(fps60_prev_lara_pos.z_rot, realLaraPos.z_rot, 0.5F);
+	}
+
+	CalcLaraMatrices(0);
+	phd_PushUnitMatrix();
+	phd_SetTrans(0, 0, 0);
+	CalcLaraMatrices(1);
+	phd_PopMatrix();
+
+	SetLaraUnderwaterNodes();
+
+	DrawRooms(camera.pos.room_number);
+	//deliberately not calling DrawGameInfo() here: DrawPickups()/FlashIt() and
+	//friends mutate their own timer/animation state as a side effect of being
+	//called, once per simulation tick, so calling them again here would
+	//double-advance HUD flashing/pickup-icon animation at 60Hz. The HUD from
+	//the previous real frame is left on screen for this one extra frame
+	//instead - at 1/60s old it's not visibly stale.
+	S_OutputPolyList();
+	ScreenPartialDump();
+
+	//restore the true simulation state - ControlPhase must never see the
+	//interpolated values, only the renderer does, and only transiently.
+	camera.pos = realCamPos;
+	camera.target = realCamTarget;
+	lara_item->pos = realLaraPos;
+
+	if (framedump)
+		return 1;
+
+	return SyncTicks(1);
+}
+
 long DrawPhaseGame()
 {
+	long halfTicks = 0;
+
+	if (tomb3.fps_60)
+		halfTicks = DrawInterpolatedFrame();
+
 	CalcLaraMatrices(0);
 	phd_PushUnitMatrix();
 	phd_SetTrans(0, 0, 0);
@@ -1204,7 +1307,29 @@ long DrawPhaseGame()
 	DrawRooms(camera.pos.room_number);
 	DrawGameInfo(1);
 	S_OutputPolyList();
-	camera.number_frames = S_DumpScreen();
+
+	if (tomb3.fps_60)
+	{
+		ScreenPartialDump();
+		camera.number_frames = (framedump ? 1 : SyncTicks(1)) + halfTicks;
+
+		if (lara_item)
+		{
+			fps60_prev_cam_pos = camera.pos;
+			fps60_prev_cam_target = camera.target;
+			fps60_prev_lara_pos = lara_item->pos;
+			fps60_prev_lara_room = lara_item->room_number;
+			fps60_prev_valid = true;
+		}
+		else
+			fps60_prev_valid = false;
+	}
+	else
+	{
+		camera.number_frames = S_DumpScreen();
+		fps60_prev_valid = false;
+	}
+
 	S_AnimateTextures(camera.number_frames);
 	return camera.number_frames;
 }
