@@ -112,8 +112,9 @@ void do_detail_option(INVENTORY_ITEM* item)
 		dtext[DT_FILTER] = T_Print(w, -5, 0, GF_PCStrings[PCSTR_FILTERING]);
 		dtext[DT_DITHER] = T_Print(w, 15, 0, GF_PCStrings[PCSTR_DITHER]);
 		dtext[DT_GAMMA] = T_Print(w, 35, 0, GF_PCStrings[PCSTR_SKY]);
-		
-		T_AddBackground(dtext[DT_EMPTY], 240, 130, 0, 0, 48, 0, &req_bgnd_gour1, 0);
+		dtext[DT_FRAMERATE] = T_Print(w, 55, 0, "Frame Rate");
+
+		T_AddBackground(dtext[DT_EMPTY], 240, 150, 0, 0, 48, 0, &req_bgnd_gour1, 0);
 		T_AddOutline(dtext[DT_EMPTY], 1, 15, &req_bgnd_gour2, 0);
 		T_CentreH(dtext[DT_EMPTY], 1);
 		T_CentreV(dtext[DT_EMPTY], 1);
@@ -128,6 +129,7 @@ void do_detail_option(INVENTORY_ITEM* item)
 		T_CentreV(dtext[DT_FILTER], 1);
 		T_CentreV(dtext[DT_DITHER], 1);
 		T_CentreV(dtext[DT_GAMMA], 1);
+		T_CentreV(dtext[DT_FRAMERATE], 1);
 
 		//actual options
 		dtext[DT_OP_RESOLUTION] = T_Print(w + tW, -45, 0, resolutions[selected_res].res);
@@ -154,11 +156,14 @@ void do_detail_option(INVENTORY_ITEM* item)
 		sprintf(gtxt, "%d", (ulong)GammaOption);
 		dtext[DT_OP_GAMMA] = T_Print(w + tW, 35, 0, gtxt);
 
+		dtext[DT_OP_FRAMERATE] = T_Print(w + tW, 55, 0, tomb3.fps_60 ? "60" : "30");
+
 		T_CentreV(dtext[DT_OP_RESOLUTION], 1);
 		T_CentreV(dtext[DT_OP_ZBUFFER], 1);
 		T_CentreV(dtext[DT_OP_FILTER], 1);
 		T_CentreV(dtext[DT_OP_DITHER], 1);
 		T_CentreV(dtext[DT_OP_GAMMA], 1);
+		T_CentreV(dtext[DT_OP_FRAMERATE], 1);
 
 		for (int i = 0; i < DOP_NOPTS; i++)
 			available[i] = 1;
@@ -241,6 +246,12 @@ void do_detail_option(INVENTORY_ITEM* item)
 			sprintf(gtxt, "%d", (ulong)GammaOption);
 			dtext[DT_OP_GAMMA] = T_Print(w + tW, 35, 0, gtxt);
 			T_CentreV(dtext[DT_OP_GAMMA], 1);
+			break;
+
+		case DOP_FRAMERATE:
+
+			tomb3.fps_60 = !tomb3.fps_60;
+			T_ChangeText(dtext[selection + nSel], tomb3.fps_60 ? (char*)"60" : (char*)"30");
 			break;
 
 #if (DIRECT3D_VERSION < 0x900)
